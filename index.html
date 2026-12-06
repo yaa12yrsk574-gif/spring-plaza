@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>バネの広場 — 試作2</title>
+<title>バネの広場 — 試作3・AI相棒</title>
 <style>
 /* VOICE: 公園で友達とわいわい／IDEA: 部品が見えてる遊具の広場／PICTURE: 画面いっぱいの3D広場／COLOUR: 芝の緑・空の水色・部品の金属と朱／TYPE: 文字は出さない／LAYOUT: キャンバス全面、左下スティック・右下ジャンプだけ */
 html,body{margin:0;height:100%;overflow:hidden;background:#a9d8e6;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -18,6 +18,7 @@ canvas{display:block;width:100vw;height:100vh;touch-action:none}
 #tune{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);background:#fff9ee;color:#3b6d55;border-radius:14px;padding:10px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 18px #0002;font:14px system-ui;max-width:44vw;touch-action:none}
 #tune input{width:min(120px,24vw);accent-color:#3b6d55;touch-action:pan-x}#tune button{background:transparent;border:0;color:#3b6d55;font-size:20px;padding:0 4px}
 #who b.me{box-shadow:0 0 0 3px #fff,0 0 0 5px rgba(0,0,0,.25)}
+#buddyTag{position:fixed;pointer-events:none;z-index:3;transform:translate(-50%,-100%);white-space:nowrap;text-align:center;font:12px system-ui;color:#2b5145;display:none}#buddyTag small{display:inline-block;background:#fff9eddf;border-radius:20px;padding:3px 8px;font-size:11px}#buddyTag span{display:block;background:#fffdf3;border-radius:12px;padding:6px 9px;margin-bottom:5px;box-shadow:0 2px 7px #0002;font-size:13px}#buddyTag span:empty{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -25,7 +26,7 @@ canvas{display:block;width:100vw;height:100vh;touch-action:none}
 <body>
 <div id="stick"><i></i></div>
 <button id="jump" aria-label="ジャンプ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6 11l6-6 6 6"/></svg></button>
-<div id="who"></div>
+<div id="who"></div><div id="buddyTag"><span></span><small>AI相棒</small></div>
 <div id="tune"><span>バネの強さ</span><input id="strength" type="range" min="0.5" max="1.75" step="0.05" aria-label="バネの強さ"><output id="strengthValue"></output><button id="closeTune" aria-label="閉じる">×</button></div>
 <script type="module">
 import * as THREE from 'three';
@@ -144,7 +145,7 @@ function syncOthers(dt){if(!ROOM)return;const peers=ROOM.peers();for(const p of 
     if((pr.c|0)!==o.ci){o.ci=pr.c|0;o.B.mat.color.setHex(COLS[o.ci%COLS.length])}
     const k=1-Math.exp(-dt*14);o.p.x=lerp(o.p.x,pr.x,k);o.p.y=lerp(o.p.y,pr.y,k);o.p.z=lerp(o.p.z,pr.z,k);o.ry=lerpAng(o.ry,pr.ry||0,k);o.sq=pr.sq||0;o.walk=pr.w||0;
     o.B.g.position.copy(o.p);o.B.g.rotation.y=o.ry;poseBody(o.B,o.sq,o.walk,performance.now()/1000,o.flash,p.peer);o.flash=Math.max(0,o.flash-dt*1.5)}
-  for(const peer of [...OTH.keys()])if(!peers.some(p=>p.peer===peer))dropOther(peer)}
+  for(const peer of [...OTH.keys()])if(peer!==BOT_ID&&!peers.some(p=>p.peer===peer))dropOther(peer)}
 let presT=0;function pushPresence(dt){presT+=dt;if(!ROOM||presT<1/30)return;presT=0;ROOM.presence({x:+ME.p.x.toFixed(3),y:+ME.p.y.toFixed(3),z:+ME.p.z.toFixed(3),ry:+ME.ry.toFixed(3),c:ME.ci,sq:+ME.sq.toFixed(2),w:+(ME.walk%100).toFixed(2)}).catch(()=>{})}
 function renderWho(){const el=document.getElementById('who');el.innerHTML='';const list=[{ci:ME.ci,me:true},...[...OTH.values()].map(o=>({ci:o.ci}))];for(const x of list){const b=document.createElement('b');b.style.background='#'+COLS[x.ci%COLS.length].toString(16).padStart(6,'0');if(x.me)b.className='me';el.appendChild(b)}}
 const lerpAng=(a,b,t)=>{let d=((b-a+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;return a+d*t};
@@ -274,16 +275,114 @@ function stepMe(dt,t){const p=ME.p,v=ME.v;
 function commitComp(P){if(ROOM)ROOM.emit('beep',{id:'_c',c:P.id}).catch(()=>{})}
 function poseBody(B,sq,walk,t,flash,peer){let lift=0;for(const P of springsOf('p',peer)){if(isFoot(P)&&P.lp)lift=Math.max(lift,-P.lp[1]-P.ln[1]*.42*P.s)}B.inner.position.y=lift;const s=1+sq;B.inner.scale.set(1/Math.sqrt(Math.max(.4,s)),s,1/Math.sqrt(Math.max(.4,s)));
   B.feet.forEach((f,i)=>{const ph=walk+(i?Math.PI:0);f.position.z=.05+Math.sin(ph)*.12;f.position.y=.06+Math.max(0,Math.cos(ph))*.06});
-  B.mat.emissiveIntensity=ME.hold?.20+.12*Math.sin(t*6):Math.sin(Math.min(1,flash)*Math.PI)*.55}
+  B.mat.emissiveIntensity=(peer===ME.peer?ME.hold:OTH.get(peer)?.hold)?.20+.12*Math.sin(t*6):Math.sin(Math.min(1,flash)*Math.PI)*.55}
 
 /* 音の波紋（スピーカーが鳴った） */
 const RINGS=[];function ring(P){const m=new THREE.Mesh(new THREE.RingGeometry(.3,.36,32),new THREE.MeshBasicMaterial({color:0x3f6bd8,transparent:true,opacity:.7,side:THREE.DoubleSide,depthWrite:false}));const wp=P.g.getWorldPosition(new V3());m.position.copy(wp).y+=.3;m.rotation.x=-Math.PI/2;S.add(m);RINGS.push({m,t:0})}
+
+/* ================= AI相棒（ローカルのルールベース試作） ================= */
+const BOT_ID='local-buddy',BOT_TAG=document.getElementById('buddyTag');
+let buddy=null;
+function initBuddy(){
+  if(ROOM)return;
+  const B=mkBody(1);B.body.userData.peer=BOT_ID;
+  buddy={B,p:new V3(2.0,0,3.0),v:new V3(),ry:Math.PI,ci:1,sq:0,walk:0,flash:0,grounded:true,ai:true,age:0,phase:'find',phaseT:0,hold:null,bumpT:0,kickT:0,sayT:0,lastUserY:0,reactT:0};
+  OTH.set(BOT_ID,buddy);B.g.position.copy(buddy.p);
+  addPart({id:'buddy-spring',kind:'spring',host:{t:'w'},pos:[2.3,0,1.1]});
+  renderWho();
+}
+function sayBuddy(msg,d=2.4){if(!buddy)return;BOT_TAG.firstElementChild.textContent=msg;buddy.sayT=d}
+function botPhase(o,phase){o.phase=phase;o.phaseT=0}
+function botMount(o,P,side){
+  P.host={t:'p',peer:BOT_ID};P.lp=side?[0,.48,.5]:[0,.02,0];P.ln=side?[0,0,1]:[0,-1,0];
+  o.hold=null;P.comp=.6;P._dragging=false;commit(P);SFX.click();o.flash=1;
+}
+function botLaunch(o,n,P){o.v.x=n.x*10*P.s;o.v.z=n.z*10*P.s;o.v.y=Math.max(n.y*10.6*P.s,Math.abs(n.y)<.65?3.6:0);o.grounded=false;o.bumpT=.45;o.kickT=.45;o.sq=-.32;P.comp=1;SFX.boing(P.s);commitComp(P)}
+function botJump(o){if(!o.grounded)return;let power=7.2;for(const P of springsOf('p',BOT_ID)){if(isFoot(P)){power+=3.6*P.s;P.comp=1;SFX.boing(P.s)}}o.v.y=power;o.grounded=false;o.sq=-.3}
+function botAim(o,x,z,dt){const d=Math.hypot(x-o.p.x,z-o.p.z);if(d<.05)return;const want=Math.atan2(x-o.p.x,z-o.p.z);o.ry=lerpAng(o.ry,want,1-Math.exp(-dt*9))}
+function stepBuddy(dt,t){
+  const o=buddy;if(!o)return;
+  if(ROOM){dropOther(BOT_ID);buddy=null;BOT_TAG.style.display='none';renderWho();return}
+  o.age+=dt;o.phaseT+=dt;o.bumpT=Math.max(0,o.bumpT-dt);o.kickT=Math.max(0,o.kickT-dt);o.reactT=Math.max(0,o.reactT-dt);o.sayT=Math.max(0,o.sayT-dt);if(!o.sayT)BOT_TAG.firstElementChild.textContent='';
+  const p=o.p,v=o.v,owned=springsOf('p',BOT_ID);
+  const userSpring=springsOf('p',ME.peer);let target=null,speed=2.7,faceUser=false;
+  const userD=Math.hypot(ME.p.x-p.x,ME.p.z-p.z);
+  if(o.phase==='find'){
+    const free=[...PARTS.values()].filter(P=>P.kind==='spring'&&P.host.t==='w'&&(P.pickAfter||0)<=performance.now()&&Math.abs(P.pos[1]-p.y)<.8);
+    free.sort((a,b)=>(a.id==='buddy-spring'?-100:Math.hypot(a.pos[0]-p.x,a.pos[2]-p.z))-(b.id==='buddy-spring'?-100:Math.hypot(b.pos[0]-p.x,b.pos[2]-p.z)));
+    const P=free[0];if(P){target={x:P.pos[0],z:P.pos[2]};if(Math.hypot(p.x-target.x,p.z-target.z)<.5){P.host={t:'h',peer:BOT_ID};o.hold=P.id;commit(P);SFX.pop();sayBuddy('これ、つくかな？');botPhase(o,'hold')}}
+    else if(o.phaseT>2)botPhase(o,'follow');
+  }else if(o.phase==='hold'){
+    const P=PARTS.get(o.hold);if(!P||P.host.t!=='h'||P.host.peer!==BOT_ID){o.hold=null;botPhase(o,'follow')}
+    else if(o.phaseT>.85){botMount(o,P,false);sayBuddy('おっ！');botPhase(o,'demo');botJump(o)}
+  }else if(o.phase==='demo'){
+    faceUser=true;if(userD>2.2)target={x:ME.p.x,z:ME.p.z};
+    if(o.phaseT>1.5&&o.grounded&&!o.didJump){botJump(o);o.didJump=true}
+    if(o.phaseT>4){o.didJump=false;botPhase(o,'follow')}
+  }else if(o.phase==='follow'){
+    if(userD>2.2){target={x:ME.p.x,z:ME.p.z};speed=3.2}
+    else faceUser=true;
+    if(o.grounded&&ME.p.y>o.lastUserY+.045&&ME.v.y>2&&userD<5&&!o.reactT){botJump(o);o.reactT=2.2}
+    if(o.phaseT>4.5&&owned.length&&userD<5&&o.grounded){botMount(o,owned[0],true);sayBuddy('横につけてみた！');botPhase(o,'bump')}
+    else if(o.phaseT>7&&!owned.length){botPhase(o,'find')}
+  }else if(o.phase==='bump'){
+    faceUser=true;
+    if(userD>1.55){target={x:ME.p.x,z:ME.p.z};speed=3.1}
+    if(o.phaseT>6.5){botPhase(o,'pad');sayBuddy('あっちも試そう')}
+  }else if(o.phase==='pad'){
+    const D=DEVS[0];
+    if(D&&o.phaseT<8&&userD<8){target={x:D.x,z:D.z};if(Math.hypot(p.x-D.x,p.z-D.z)<1.15&&o.grounded)botJump(o)}
+    if(o.phaseT>8||userD>=8){if(owned.length)botMount(o,owned[0],false);botPhase(o,'follow')}
+  }
+  // 相手のバネに触りに行く。自分のバネに触ってきた場合は既存のプレイヤー側判定が作動する。
+  if(userSpring.length&&o.phase==='follow'&&o.phaseT>1.1&&o.phaseT<3.8&&userD<5&&!o.reactT){
+    const P=userSpring.find(P=>P.ln&&Math.abs(P.ln[1])<.6);
+    if(P){const n=new V3().fromArray(P.ln).applyAxisAngle(UP,ME.ry);target={x:ME.p.x+n.x*1.12,z:ME.p.z+n.z*1.12};speed=2.5}
+  }
+  o.lastUserY=ME.p.y;
+  let mx=0,mz=0;
+  if(target){let dx=target.x-p.x,dz=target.z-p.z,d=Math.hypot(dx,dz);if(d>.25){
+    mx=dx/d;mz=dz/d;
+    // 壁にぶつかるルートでは横に回る。高台へ行く相手にはジャンプで追随を試す。
+    if(blocked(p.x+mx*.65,p.z+mz*.65,p.y)){
+      if(o.grounded&&ME.p.y>p.y+.8&&userD<5&&owned.some(isFoot))botJump(o);
+      const a={x:-mz,z:mx},b={x:mz,z:-mx};const okA=!blocked(p.x+a.x*.7,p.z+a.z*.7,p.y),okB=!blocked(p.x+b.x*.7,p.z+b.z*.7,p.y);
+      if(okA||okB){const q=okA?a:b;mx=q.x;mz=q.z}else{mx=0;mz=0}
+    }
+    if(!faceUser)botAim(o,p.x+mx,p.z+mz,dt)
+  }}
+  if(faceUser)botAim(o,ME.p.x,ME.p.z,dt);
+  const k=o.kickT>0?.8:(o.grounded?10:3.5);v.x+=(mx*speed-v.x)*Math.min(1,k*dt);v.z+=(mz*speed-v.z)*Math.min(1,k*dt);
+  if(o.grounded&&Math.hypot(mx,mz)>.1)o.walk+=dt*8;
+  for(const a of ['x','z']){const x=p.x+(a==='x'?v.x*dt:0),z=p.z+(a==='z'?v.z*dt:0);if(!blocked(x,z,p.y)){p.x=x;p.z=z}else v[a]=0}
+  const prevY=p.y;v.y-=G*dt;p.y+=v.y*dt;
+  let floor=0;
+  if(inCliff(p.x,p.z,.23)&&CL.h<=prevY+.08)floor=CL.h;
+  for(const D of DEVS){const top=D.y+D.h;if(inDev(D,p.x,p.z)&&top<=prevY+(o.grounded?.47:.08))floor=Math.max(floor,top)}
+  if(Math.hypot(p.x-ME.p.x,p.z-ME.p.z)<.42&&ME.p.y+.92<=prevY+.07)floor=Math.max(floor,ME.p.y+.92);
+  if(p.y<=floor){if(!o.grounded)o.sq=Math.min(.4,-v.y*.035);p.y=floor;v.y=0;o.grounded=true}else o.grounded=false;
+  // 本体、遊具、プレイヤーのバネを同一の接触判定で扱う。
+  if(!o.bumpT){for(const P of PARTS.values()){
+    if(P.kind!=='spring'||!(P.host.t==='d'||(P.host.t==='p'&&P.host.peer!==BOT_ID)))continue;
+    const host=hostObj(P.host);if(!host||P.g.parent!==host)continue;
+    const n=UP.clone().applyQuaternion(P.g.getWorldQuaternion(new THREE.Quaternion())).normalize();
+    const tip=P.g.getWorldPosition(new V3()).addScaledVector(n,.42*P.s);
+    const c=p.clone().add(new V3(0,.48+o.B.inner.position.y,0)),rel=c.sub(tip),along=rel.dot(n),side=rel.addScaledVector(n,-along).length();
+    if(along>-.35&&along<.65&&side<.62&&v.dot(n)<2.5){botLaunch(o,n,P);sayBuddy('うわっ！笑');o.reactT=2.4;break}
+  }}
+  // 通常の身体同士は重なり過ぎないようにする。
+  const dx=p.x-ME.p.x,dz=p.z-ME.p.z,d=Math.hypot(dx,dz);
+  if(d<.92&&d>.001&&Math.abs(p.y-ME.p.y)<.82){const qx=ME.p.x+dx/d*.92,qz=ME.p.z+dz/d*.92;if(!blocked(qx,qz,p.y)){p.x=qx;p.z=qz}}
+  if(p.y<-5){p.set(2,0,3);v.set(0,0,0)}
+  o.sq*=Math.exp(-dt*9);o.flash=Math.max(0,o.flash-dt*1.5);o.B.g.position.copy(p);o.B.g.rotation.y=o.ry;poseBody(o.B,o.sq,o.walk,t,o.flash,BOT_ID);
+}
+function drawBuddyTag(){if(!buddy)return;const a=buddy.p.clone().add(new V3(0,1.35+buddy.B.inner.position.y,0));const q=a.clone().project(CAM),k=toScr(a);BOT_TAG.style.display=q.z<1&&q.z>-1&&k.x>10&&k.x<W-10&&k.y>40&&k.y<H?'block':'none';BOT_TAG.style.left=k.x+'px';BOT_TAG.style.top=k.y+'px'}
 
 /* ================= 毎フレーム ================= */
 let last=performance.now();const camT=new V3(),camP=new V3();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;
   stepMe(dt,t);meB.g.position.copy(ME.p);meB.g.rotation.y=ME.ry;poseBody(meB,ME.sq,ME.walk,t,ME.flash,ME.peer);
-  syncOthers(dt);pushPresence(dt);
+  stepBuddy(dt,t);syncOthers(dt);pushPresence(dt);
   for(const D of DEVS){D.flash=Math.max(0,D.flash-dt*1.4);D.box.material.emissive=D.box.material.emissive||new THREE.Color();D.box.material.emissive.setHex(0xffd27a);D.box.material.emissiveIntensity=ME.hold?.14+.10*Math.sin(t*6):Math.sin(Math.min(1,D.flash)*Math.PI)*.5;
     if(D.ring)D.ring.visible=!partsOn('d',D.id).length;if(D.ring&&D.ring.visible)D.ring.material.opacity=.45+.3*Math.sin(t*3)}
   for(const P of PARTS.values())if(!P._dragging)placePart(P,t,dt);else{P.comp=0}
@@ -292,8 +391,8 @@ function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/
   camT.set(ME.p.x,ME.p.y*.6+.6,ME.p.z-1.2);camP.set(ME.p.x,ME.p.y*.6+8.2,ME.p.z+9.5);CAM.position.lerp(camP,1-Math.exp(-dt*5));
   const look=CAM.userData.look||(CAM.userData.look=camT.clone());look.lerp(camT,1-Math.exp(-dt*6));CAM.lookAt(look);
   sun.position.set(ME.p.x-8,14,ME.p.z+7);sun.target.position.set(ME.p.x,0,ME.p.z);
-  R.render(S,CAM)}
-renderWho();requestAnimationFrame(loop);
+  R.render(S,CAM);drawBuddyTag()}
+initBuddy();renderWho();requestAnimationFrame(loop);
 window.__plaza={ME,PARTS,DEVS,OTH,get room(){return ROOM},takeHold,toScr,bodySurface,springContact,stepMe,jumpPower};
 }
 </script>
