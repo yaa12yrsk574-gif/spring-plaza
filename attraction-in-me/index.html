@@ -116,7 +116,7 @@ body.cc{background:#2f2d33}body.cc .gui,body.cc #buddyTag,body.cc .ptag{display:
 #buildpanel label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}#buildpanel input[type=range]{touch-action:pan-x;width:55%;accent-color:#397c59}
 #buildpanel input[type=checkbox]{appearance:auto;width:18px;height:18px;accent-color:#397c59}
 #buildpanel input[type=text]{width:60%;font:16px system-ui;padding:6px;border:1px solid #c6d6c7;border-radius:6px}
-#buildpanel .br button{flex:1;min-width:70px}#ccModeLabel{position:fixed;top:calc(env(safe-area-inset-top) + 65px);left:50%;transform:translateX(-50%);font:800 13px system-ui;color:#e8e4ee;background:#28262dd9;border-radius:12px;padding:6px 12px;display:none}body.cc #ccModeLabel{display:block}
+#buildpanel .br button{flex:1;min-width:70px}#ccRel{min-width:86px!important;font:800 12px system-ui!important;padding:0 6px}#ccModeLabel{position:fixed;top:calc(env(safe-area-inset-top) + 65px);left:50%;transform:translateX(-50%);font:800 13px system-ui;color:#e8e4ee;background:#28262dd9;border-radius:12px;padding:6px 12px;display:none}body.cc #ccModeLabel{display:block}
 #groupChatBtn{position:fixed;z-index:4;left:12px;top:calc(env(safe-area-inset-top) + 104px);background:#fff9ef;border-radius:12px;padding:8px;color:#38634c;font:800 12px system-ui}
 #groupChat{position:fixed;z-index:13;left:50%;bottom:0;transform:translateX(-50%);width:min(96vw,480px);display:none;background:#fffaf0;border-radius:18px 18px 0 0;padding:12px;color:#28483b;font:14px system-ui}
 #groupChat.open{display:block}#groupChatLog{max-height:27vh;overflow:auto;touch-action:pan-y;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}#groupChat input{background:white;border:1px solid #bdcebf;border-radius:10px;padding:9px;font:16px system-ui;width:65%;touch-action:auto}#groupChat button{background:#397c59;color:white;border-radius:9px;padding:9px;font:700 13px system-ui}
@@ -835,7 +835,7 @@ document.getElementById('closeTune').addEventListener('click',closeTune);
 function toScr(v){const p=v.clone().project(CAM);return {x:(p.x+1)/2*W,y:(1-p.y)/2*H}}
 
 /* 拾う：体まるごとがふわっと1回光る。付けられる台も輪郭が光る */
-function takeHold(P){if(!canPart(P)||ME.hold&&ME.hold!==P.id)return false;P.mount=null;closeTune();P.host={t:'h',peer:ME.peer};ME.hold=P.id;P.orbitAt=performance.now();P._dragging=false;PLACE=null;ghost.visible=false;if(P.g.parent!==S)S.add(P.g);P.g.quaternion.identity();P.inner.scale.setScalar(1);commit(P);SFX.pop();ME.flash=1;for(const D of DEVS)D.flash=1;for(const o of OTH.values())o.flash=1;setTimeout(()=>SFX.glow(),120);if(!TIP.hold){TIP.hold=1;saveTips();sayBuddy('回ってるうちにタップでくっつくよ！',4.5)}return true}
+function takeHold(P){if(!canPart(P)||ME.hold&&ME.hold!==P.id)return false;for(const Q of PARTS.values())if(Q.mount===P.id){Q.mount=null;Q.host={t:'w'};Q.pos=Q.g.getWorldPosition(new V3()).toArray();commit(Q)}P.mount=null;closeTune();P.host={t:'h',peer:ME.peer};ME.hold=P.id;P.orbitAt=performance.now();P._dragging=false;PLACE=null;ghost.visible=false;if(P.g.parent!==S)S.add(P.g);P.g.quaternion.identity();P.inner.scale.setScalar(1);commit(P);SFX.pop();ME.flash=1;for(const D of DEVS)D.flash=1;for(const o of OTH.values())o.flash=1;setTimeout(()=>SFX.glow(),120);if(!TIP.hold){TIP.hold=1;saveTips();sayBuddy('回ってるうちにタップでくっつくよ！',4.5)}return true}
 /* 指で運ぶ：体や台の表面に近づけると、部品の影が落ちて「ここに付く」 */
 const ghost=new THREE.Group();{const sh=new THREE.Mesh(new THREE.RingGeometry(.12,.22,24),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.85,side:THREE.DoubleSide,depthTest:false}));sh.renderOrder=5;ghost.add(sh);ghost.visible=false;S.add(ghost)}
 let PLACE=null;
@@ -858,7 +858,7 @@ function afterPlace(P){const h=P.host,dw=dirWord(P.ln),where_=h.t==='p'?(h.peer=
   else if(P.kind==='button'&&h.t==='d'&&!TIP.dbtn){TIP.dbtn=1;saveTips();sayBuddy('この台に乗ると、つながった部品が動くよ',4.5)}}
 function finishPlace(P){ghost.visible=false;if(!P)return;P._dragging=false;const L=PLACE;PLACE=null;if(!L)return;
   if(L.kind==='mount'){const A=L.actuator;if(!canPart(A))return;P.host=Object.assign({},A.host);P.mount=A.id;P.lp=[0,.04,0];P.ln=[0,1,0];ME.hold=null;commit(P);SFX.click();toast('動く部品に取り付けた！');return}
-  if(L.kind==='ground'&&P.kind==='sculpt'){const D=mkSculptDev({id:uid('shape'),recipe:P.recipe,size:P.size||1.6,x:L.point.x,y:L.point.y,z:L.point.z,rot:ME.ry,name:P.name||'造形物',owner:ME.peer,access:P.access||'shared',user:true});removePart(P,true);publishDev(D);toast('遊具を設置した！');return}
+  if(L.kind==='ground'&&P.kind==='sculpt'){const D=mkSculptDev({id:uid('shape'),recipe:P.recipe,size:P.size||1.6,x:L.point.x,y:L.point.y,z:L.point.z,rot:ME.ry,name:P.name||'造形物',owner:identity,access:P.access||'shared',user:true});removePart(P,true);publishDev(D);toast('遊具を設置した！');return}
   if(L.kind==='dev'&&!canDev(L.obj.userData.dev)){toast('編集できない遊具です');return}
   if(L.kind==='body'&&L.obj.userData.peer&&L.obj.userData.peer!==ME.peer&&!bodyPermission.get(L.obj.userData.peer)){toast('相手が改造を許可していません');return}
   P.mount=null;
@@ -920,7 +920,7 @@ function onLand(D){if(hasBtn({t:'d',id:D.id})){trigger({t:'d',id:D.id});act(devN
 const FAKE={s:1.3,comp:0,id:'_x'};
 function envStep(dt){const p=ME.p,v=ME.v,on=ME._on;
   /* 台の大砲：乗ってしばらく立っていると撃ち出される */
-  if(on&&on.id&&ME.grounded&&!hasBtn({t:'d',id:on.id})&&partsOnHost({t:'d',id:on.id}).some(P=>P.kind==='cannon')){ME.cT+=dt;if(ME.cT>.6){ME.cT=-9;trigger({t:'d',id:on.id})}if(!TIP.cn&&ME.cT>0){TIP.cn=1;saveTips();sayBuddy('しっかりつかまって〜！',2)}}else if(!(on&&on.id))ME.cT=0;
+  if(on&&on.id&&ME.grounded&&!hasBtn({t:'d',id:on.id})&&partsOnHost({t:'d',id:on.id}).some(P=>P.kind==='cannon'&&P.mode!=='manual'&&!hasSignalInput(P))){ME.cT+=dt;if(ME.cT>.6){ME.cT=-9;trigger({t:'d',id:on.id})}if(!TIP.cn&&ME.cT>0){TIP.cn=1;saveTips();sayBuddy('しっかりつかまって〜！',2)}}else if(!(on&&on.id))ME.cT=0;
   /* 台のモーター：台が回り、乗ってる人も運ばれる */
   for(const D of DEVS){const ms=partsOnHost({t:'d',id:D.id}).filter(P=>P.kind==='motor'&&motorActive(P));if(!ms.length)continue;const w=ms.filter(P=>![...PARTS.values()].some(q=>q.mount===P.id)).reduce((sum,P)=>sum+1.3*P.s,0)*dt;if(!w)continue;D.rot=(D.rot||0)+w;D.g.rotation.y=D.rot;
     if(on===D&&ME.grounded){const dx=p.x-D.x,dz=p.z-D.z,c=Math.cos(w),s_=Math.sin(w);p.x=D.x+dx*c+dz*s_;p.z=D.z-dx*s_+dz*c;ME.ry+=w}}
@@ -1126,7 +1126,7 @@ function fireCannon(P){P.recoil=1;SFX.boom();const wp=P.g.getWorldPosition(new V
 const PUFFS=[];function puff(p){for(let i=0;i<7;i++){const m=new THREE.Mesh(new THREE.SphereGeometry(.18+Math.random()*.12,8,6),new THREE.MeshBasicMaterial({color:0xf4f1ea,transparent:true,opacity:.9,depthWrite:false}));m.position.copy(p);m.raycast=()=>{};S.add(m);PUFFS.push({m,v:new V3((Math.random()-.5)*2,Math.random()*1.5,(Math.random()-.5)*2),t:0})}}
 /* のびーるの伸び具合：ボタンが無ければ自動でカシャンカシャン */
 function pistonExt(P,dt){if(P.extT!=null){P.extT+=dt;const u=P.extT;if(u>1){P.extT=null;return 0}return u<.1?u/.1:u<.4?1:1-(u-.4)/.6}
-  if(P.mode==='manual'||hasBtn(P.host)||P.links?.length)return 0;const ph=((Date.now()/1000+(P.ph||0))%2.4)/2.4;return ph<.06?ph/.06:ph<.25?1:ph<.55?1-(ph-.25)/.3:0}
+  if(P.mode==='manual'||hasSignalInput(P))return 0;const ph=((Date.now()/1000+(P.ph||0))%2.4)/2.4;return ph<.06?ph/.06:ph<.25?1:ph<.55?1-(ph-.25)/.3:0}
 
 /* ================= 部品箱（いくらでも出せる） ================= */
 const BOX=[['spring','バネ'],['button','ボタン'],['piston','のびーる'],['speaker','スピーカー'],['motor','モーター'],['cannon','大砲'],['sensor','センサー'],['timer','タイマー'],['counter','カウンター'],['dev','台']];
@@ -1235,7 +1235,7 @@ function toast(t){const e=document.getElementById('toast');e.textContent=t;e.cla
 /* ================= 工房（キャラクリ）へ行く・戻る ================= */
 let where='plaza';
 function goCC(){editorTarget=null;openSharedEditor(MY_R,'身体の工房')}
-function openSharedEditor(recipe,label){closeBox();closeChat();closeBuild();where='cc';$('#ccModeLabel').textContent=label;ccSetWalk(false);document.body.classList.add('cc');ccW={id:'me',R:JSON.parse(JSON.stringify(recipe)),rel:false,dirty:false};ccUndo=[];ccRedo=[];ccSel=null;ccPanel.classList.remove('open');ccCats.style.display='';ccCat=null;ccFit=true;ccDirty=true;ccRenderCats();ccRenderTray();$('#ccStyle').innerHTML=svgI(ccW.R.style||'std');resize()}
+function openSharedEditor(recipe,label){closeBox();closeChat();closeBuild();where='cc';$('#ccModeLabel').textContent=label;$('#ccRel').textContent=editorTarget?'完成して戻る':'身体を決定';ccSetWalk(false);document.body.classList.add('cc');ccW={id:'me',R:JSON.parse(JSON.stringify(recipe)),rel:false,dirty:false};ccUndo=[];ccRedo=[];ccSel=null;ccPanel.classList.remove('open');ccCats.style.display='';ccCat=null;ccFit=true;ccDirty=true;ccRenderCats();ccRenderTray();$('#ccStyle').innerHTML=svgI(ccW.R.style||'std');resize()}
 function ccExit(apply){if(apply&&ccW&&editorTarget){applyEditorRecipe(editorTarget,JSON.parse(JSON.stringify(ccW.R)));editorTarget=null;}else if(apply&&ccW){MY_R=JSON.parse(JSON.stringify(ccW.R));LS.set('body',MY_R);setBodyRecipe(meB,MY_R);emitBody();act('体を作り直した');meB.halo.material.opacity=.6;ME.flash=1}
   where='plaza';document.body.classList.remove('cc');ccPanel.classList.remove('open');ccPick.classList.remove('open');resize();SFX.glow()}
 document.getElementById('ccb').addEventListener('pointerdown',e=>e.stopPropagation());
@@ -1314,7 +1314,8 @@ function showPart(P){if(!P)return;selectedPart=P;selectedDev=null;buildSelect=fa
  if(P.ln&&P.host.t!=='h'&&P.host.t!=='w'){const n=new V3().fromArray(P.ln);let yaw=Math.atan2(n.x,n.z)*180/Math.PI,pitch=Math.asin(clamp(n.y,-1,1))*180/Math.PI;const update=end=>{const a=yaw*Math.PI/180,b=pitch*Math.PI/180;P.ln=[Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)];if(end)commit(P)};rangeField('方向',-180,180,5,yaw,(v,e)=>{yaw=v;update(e)});rangeField('上下角度',-90,90,5,pitch,(v,e)=>{pitch=v;update(e)})}
  row(btn('取り外して持つ',()=>{if(takeHold(P))closeBuild()}),btn('削除',()=>{removePart(P);showBuildHome()},'warn'))}
 bb.onclick=()=>bp.classList.contains('open')||buildSelect?closeBuild():showBuildHome();
-function motorActive(P){return P.mode==='constant'?P.on!==false:P.mode==='manual'?P.on===true:P.on!==false}
+function hasSignalInput(P){return [...PARTS.values()].some(Q=>Q!==P&&isInput(Q)&&outputs(Q).includes(P))}
+function motorActive(P){return P.mode==='constant'?P.on!==false:P.mode==='manual'||hasSignalInput(P)?P.on===true:P.on!==false}
 const isInput=P=>['button','sensor','timer','counter'].includes(P.kind);
 const outputs=P=>P.links!=null?P.links.map(id=>PARTS.get(id)).filter(Boolean):partsOnHost(P.host).filter(Q=>Q!==P&&!['button','sensor','spring','sculpt','timer','counter'].includes(Q.kind));
 const jobs=[];
@@ -1326,7 +1327,7 @@ function runSignal(P,seen=new Set(),remote=false){if(!P||seen.has(P.id)||seen.si
  else if(P.kind==='piston'){P.extT=0;if(P.host.t==='p'&&P.host.peer===ME.peer&&P.ln?.[1]<-.5&&ME.grounded){ME.v.y=9+P.s*3;ME.grounded=false}}
  else if(P.kind==='cannon'){fireCannon(P)}
  else if(P.kind==='motor')P.on=!motorActive(P)}
-function trigger(h,remote=false){const list=partsOnHost(h),buttons=list.filter(P=>P.kind==='button');if(buttons.length)for(const P of buttons)runSignal(P,new Set(),remote);else for(const P of list.filter(P=>!isInput(P)&&P.kind!=='spring'&&P.kind!=='sculpt'&&P.mode!=='manual'))runSignal(P,new Set(),remote);if(!remote&&ROOM)ROOM.emit('trig',{h}).catch(()=>{})}
+function trigger(h,remote=false){const list=partsOnHost(h),buttons=list.filter(P=>P.kind==='button');if(buttons.length)for(const P of buttons)runSignal(P,new Set(),remote);else for(const P of list.filter(P=>!isInput(P)&&P.kind!=='spring'&&P.kind!=='sculpt'&&P.mode!=='manual'&&!hasSignalInput(P)))runSignal(P,new Set(),remote);if(!remote&&ROOM)ROOM.emit('trig',{h}).catch(()=>{})}
 function stepLogic(dt){for(let i=jobs.length-1;i>=0;i--){const j=jobs[i];if(performance.now()<j.due)continue;jobs.splice(i,1);if(!PARTS.has(j.P.id))continue;for(const Q of outputs(j.P)){signal(j.P,Q);runSignal(Q,j.seen,j.remote)}}
  for(const P of PARTS.values()){if(P.host.t==='w'||P.host.t==='h')continue;if(P.kind==='sensor'&&P.mode!=='manual'){const w=P.g.getWorldPosition(new V3());const near=ME.p.clone().add(new V3(0,.5,0)).distanceTo(w)<Math.max(.7,P.s*1.25)&&!(P.host.t==='p'&&P.host.peer===ME.peer);if(near&&!P.wasNear){runSignal(P);if(ROOM)ROOM.emit('part-fire',{id:P.id}).catch(()=>{})}P.wasNear=near}if(P.mode==='constant'&&['timer','speaker','piston','cannon'].includes(P.kind)){P.tick=(P.tick||0)+dt;if(P.tick>(P.delay||1)){P.tick=0;runSignal(P)}}}}
 function renderActs(){const mine=partsOnHost({t:'p',peer:ME.peer});const controls=mine.filter(P=>P.kind==='button'||(P.mode==='manual'&&!['spring','sculpt'].includes(P.kind)));const sig=controls.map(P=>P.id+':'+P.name+':'+P.mode).join('|');if(sig===actsSig)return;actsSig=sig;actsEl.replaceChildren();for(const P of controls){const b=document.createElement('button');b.className='act';b.textContent=P.name||KN[P.kind];b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();audio();runSignal(P);if(ROOM)ROOM.emit('part-fire',{id:P.id}).catch(()=>{});b.classList.add('on');setTimeout(()=>b.classList.remove('on'),150)});actsEl.append(b)}}
