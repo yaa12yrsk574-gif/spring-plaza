@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>バネの広場 — 試作2</title>
+<style>
+/* VOICE: 公園で友達とわいわい／IDEA: 部品が見えてる遊具の広場／PICTURE: 画面いっぱいの3D広場／COLOUR: 芝の緑・空の水色・部品の金属と朱／TYPE: 文字は出さない／LAYOUT: キャンバス全面、左下スティック・右下ジャンプだけ */
+html,body{margin:0;height:100%;overflow:hidden;background:#a9d8e6;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#stick{position:fixed;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.55);pointer-events:none;display:none;transform:translate(-50%,-50%)}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 10px rgba(0,0,0,.18)}
+#jump{position:fixed;right:calc(env(safe-area-inset-right) + 26px);bottom:calc(env(safe-area-inset-bottom) + 30px);width:92px;height:92px;border-radius:50%;border:0;background:rgba(255,250,240,.92);box-shadow:0 6px 18px rgba(30,60,40,.28);display:grid;place-items:center;touch-action:none}
+#jump svg{width:44px;height:44px;color:#3b6d55}
+#jump.on{transform:scale(.92);background:#fff}
+#who{position:fixed;left:calc(env(safe-area-inset-left) + 16px);top:calc(env(safe-area-inset-top) + 14px);display:flex;gap:6px;pointer-events:none}
+#who b{width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+#tune{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);background:#fff9ee;color:#3b6d55;border-radius:14px;padding:10px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 18px #0002;font:14px system-ui;max-width:44vw;touch-action:none}
+#tune input{width:min(120px,24vw);accent-color:#3b6d55;touch-action:pan-x}#tune button{background:transparent;border:0;color:#3b6d55;font-size:20px;padding:0 4px}
+#who b.me{box-shadow:0 0 0 3px #fff,0 0 0 5px rgba(0,0,0,.25)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="stick"><i></i></div>
+<button id="jump" aria-label="ジャンプ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6"/><path d="M6 11l6-6 6 6"/></svg></button>
+<div id="who"></div>
+<div id="tune"><span>バネの強さ</span><input id="strength" type="range" min="0.5" max="1.75" step="0.05" aria-label="バネの強さ"><output id="strengthValue"></output><button id="closeTune" aria-label="閉じる">×</button></div>
+<script type="module">
+import * as THREE from 'three';
+{
+/* ================= 基本 ================= */
+const V3=THREE.Vector3,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
+const cv=document.createElement('canvas');document.body.prepend(cv);
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});R.setPixelRatio(Math.min(2,devicePixelRatio));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+const S=new THREE.Scene();S.background=new THREE.Color(0xa9d8e6);S.fog=new THREE.Fog(0xa9d8e6,26,60);
+const CAM=new THREE.PerspectiveCamera(46,1,.1,200);
+let W=1,H=1;function resize(){W=innerWidth;H=innerHeight;R.setSize(W,H,false);CAM.aspect=W/H;CAM.updateProjectionMatrix()}addEventListener('resize',resize);resize();
+const hemi=new THREE.HemisphereLight(0xeaf6ff,0x6d8a5a,1.25);S.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff3df,1.7);sun.position.set(-8,14,7);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16,near:1,far:40});S.add(sun);S.add(sun.target);
+const grad=(()=>{const d=new Uint8Array([90,160,215,255]);const t=new THREE.DataTexture(d,4,1,THREE.RedFormat);t.minFilter=t.magFilter=THREE.NearestFilter;t.needsUpdate=true;return t})();
+const toon=c=>new THREE.MeshToonMaterial({color:c,gradientMap:grad});
+const INK=new THREE.MeshBasicMaterial({color:0x2f3a33,side:THREE.BackSide});
+function inked(geo,mat,w){const m=new THREE.Mesh(geo,mat);m.castShadow=true;const o=new THREE.Mesh(geo,INK);o.scale.setScalar(1+(w||.06));o.raycast=()=>{};m.add(o);return m}
+
+/* ================= 広場 ================= */
+const PR=15,CL={x0:-3.4,x1:3.4,z0:-10,z1:-4.2,h:2.2};
+const ground=new THREE.Mesh(new THREE.CircleGeometry(PR+.6,64).rotateX(-Math.PI/2),toon(0x9fcf72));ground.receiveShadow=true;ground.userData.kind='ground';S.add(ground);
+{const rim=new THREE.Mesh(new THREE.TorusGeometry(PR+.6,.25,8,80).rotateX(Math.PI/2),toon(0xd9c99a));S.add(rim);
+ for(let i=0;i<40;i++){const a=Math.random()*6.28,r=3+Math.random()*(PR-3),x=Math.cos(a)*r,z=Math.sin(a)*r;if(x>CL.x0-1&&x<CL.x1+1&&z>CL.z0-1&&z<CL.z1+1)continue;const t=new THREE.Mesh(new THREE.ConeGeometry(.06,.22,4),toon(0x6fa94b));t.position.set(x,.1,z);S.add(t)}}
+const cliff=new THREE.Group();{const w=CL.x1-CL.x0,d=CL.z1-CL.z0;const body=inked(new THREE.BoxGeometry(w,CL.h,d),toon(0xc9b48c),.02);body.position.set((CL.x0+CL.x1)/2,CL.h/2,(CL.z0+CL.z1)/2);body.receiveShadow=true;body.userData.kind='ground';cliff.add(body);
+ const top=new THREE.Mesh(new THREE.BoxGeometry(w+.08,.12,d+.08),toon(0x9fcf72));top.position.set(body.position.x,CL.h-.04,body.position.z);top.receiveShadow=true;top.userData.kind='ground';cliff.add(top);
+ for(let i=0;i<6;i++){const s=new THREE.Mesh(new THREE.DodecahedronGeometry(.3+Math.random()*.3),toon(0xb8a27a));s.position.set(CL.x0+Math.random()*w,.15,CL.z1+.25);s.raycast=()=>{};cliff.add(s)}}
+S.add(cliff);
+/* 装置（台） */
+const DEVS=[{id:'d1',x:2.6,y:0,z:-2.5,w:1.5,h:.42,d:1.5,col:0xf0a05a},{id:'d2',x:0,y:CL.h,z:-6.4,w:1.5,h:.42,d:1.5,col:0xe6dccb,unfinished:true}];
+for(const D of DEVS){const g=new THREE.Group();g.position.set(D.x,D.y,D.z);const box=inked(new THREE.BoxGeometry(D.w,D.h,D.d),toon(D.col),.03);box.position.y=D.h/2;box.receiveShadow=true;box.userData={kind:'dev',dev:D};g.add(box);
+  for(const sx of [-1,1])for(const sz of [-1,1]){const b=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.03,10),toon(0x6b6b6b));b.position.set(sx*(D.w/2-.12),D.h+.01,sz*(D.d/2-.12));b.raycast=()=>{};g.add(b)}
+  if(D.unfinished){const ring=new THREE.Mesh(new THREE.RingGeometry(.16,.2,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x5f5e5a,transparent:true,opacity:.7}));ring.position.y=D.h+.012;ring.raycast=()=>{};g.add(ring);D.ring=ring}
+  D.g=g;D.box=box;D.flash=0;S.add(g)}
+
+/* ================= 部品 ================= */
+const PSTEEL=toon(0xb9c2c9),PCAP=toon(0xe8504a),PSPK=toon(0x3f6bd8),PSPK2=toon(0xf2efe6);
+function coilGeo(L){const turns=5,r=.12,pts=[];for(let i=0;i<=120;i++){const u=i/120,a=u*turns*Math.PI*2;pts.push(new V3(Math.cos(a)*r,.03+u*(L-.06),Math.sin(a)*r))}return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),160,.026,6,false)}
+function mkPartMesh(P){const g=new THREE.Group(),inner=new THREE.Group();g.add(inner);
+  if(P.kind==='spring'){const base=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.04,16),PSTEEL);base.position.y=.02;inner.add(base);
+    const coil=new THREE.Mesh(coilGeo(.42),PSTEEL);coil.castShadow=true;inner.add(coil);const cap=inked(new THREE.CylinderGeometry(.17,.17,.06,18),PCAP,.05);inner.add(cap);P.coil=coil;P.cap=cap;P.coilL=.42}
+  else{const box=inked(new THREE.BoxGeometry(.3,.2,.3),PSPK2,.05);box.position.y=.1;inner.add(box);const cone=inked(new THREE.CylinderGeometry(.2,.08,.18,18,1,true),PSPK,.05);cone.material=PSPK;cone.position.y=.29;inner.add(cone);
+    const dot=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),PSPK2);dot.position.y=.22;inner.add(dot);P.cone=cone}
+  const hit=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.6,8).translate(0,.3,0),new THREE.MeshBasicMaterial({visible:false}));inner.add(hit);
+  g.traverse(m=>{if(m.isMesh)m.userData.part=P});P.g=g;P.inner=inner;S.add(g)}
+function setSpringLen(P){if(P.kind!=='spring')return;const L=.42*P.s;if(Math.abs(L-P.coilL)>.005){P.coil.geometry.dispose();P.coil.geometry=coilGeo(L);P.coilL=L}}
+/* 最初の配置：人数より少ないバネ2個（高台のふもとでポヨンポヨン）、完成品の台に1個、高台の上にスピーカー */
+const PARTS=new Map();
+function addPart(o){const P=Object.assign({s:1,v:0,by:'',comp:0,ph:Math.random()*6,pulse:0},o);mkPartMesh(P);PARTS.set(P.id,P);return P}
+addPart({id:'s1',kind:'spring',host:{t:'w'},pos:[-1.8,0,-2.6]});
+addPart({id:'s2',kind:'spring',host:{t:'w'},pos:[-.4,0,-3.2]});
+addPart({id:'s3',kind:'spring',host:{t:'d',id:'d1'},lp:[0,.42,0],ln:[0,1,0]});
+addPart({id:'k1',kind:'speaker',host:{t:'w'},pos:[1.4,CL.h,-7.3]});
+
+/* ================= プレイヤー ================= */
+const COLS=[0x8b7fe0,0x4fc6a0,0xf08fb4,0xf2b84b,0x6fb6e8];
+function mkBody(ci){const g=new THREE.Group(),inner=new THREE.Group();g.add(inner);
+  const mat=toon(COLS[ci%COLS.length]);mat.emissive=new THREE.Color(0xffd27a);mat.emissiveIntensity=0;
+  const body=inked(new THREE.SphereGeometry(.5,28,20),mat,.05);body.scale.set(1,.92,1);body.position.y=.48;body.userData.kind='body';inner.add(body);
+  const eyeM=new THREE.MeshBasicMaterial({color:0x22262a});for(const sx of [-1,1]){const e=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),eyeM);e.position.set(sx*.16,.6,.44);e.scale.set(1,1.3,.6);e.raycast=()=>{};inner.add(e)}
+  const feet=[];for(const sx of [-1,1]){const f=inked(new THREE.SphereGeometry(.13,12,8),mat,.08);f.scale.set(1,.6,1.3);f.position.set(sx*.2,.06,.05);f.raycast=()=>{};inner.add(f);feet.push(f)}
+  S.add(g);return {g,inner,body,mat,feet}}
+const ME={peer:'me',ci:0,p:new V3(0,0,4.5),v:new V3(),ry:Math.PI,grounded:true,hold:null,sq:0,flash:0,walk:0,on:null};
+let meB=mkBody(0);meB.body.userData.peer=null;
+const OTH=new Map();/* peer -> {B,p,ry,ci,sq,hold} */
+
+/* ================= 部品の置き場所（どこに付いてるか） ================= */
+const _q=new THREE.Quaternion(),UP=new V3(0,1,0);
+function hostObj(h){if(!h)return null;if(h.t==='p'){if(h.peer===ME.peer)return meB.inner;const o=OTH.get(h.peer);return o?o.B.inner:null}if(h.t==='d'){const D=DEVS.find(d=>d.id===h.id);return D?D.g:null}return null}
+function placePart(P,t,dt){const h=P.host,g=P.g;let par=S;
+  if(h.t==='p'||h.t==='d'){const o=hostObj(h);if(o)par=o}
+  if(g.parent!==par)par.add(g);
+  if(h.t==='w'){const hop=P.kind==='spring'?Math.abs(Math.sin(t*3.1+P.ph))*.38:0;g.position.set(P.pos[0],P.pos[1]+hop,P.pos[2]);g.quaternion.identity();
+    const sq=P.kind==='spring'?(hop<.04?.7:1+.08*Math.sin(t*6.2+P.ph)):1;P.inner.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}
+  else if(h.t==='h'){const hp=holderPos(h.peer);const u=h.peer===ME.peer&&P.orbitAt!=null?clamp((performance.now()-P.orbitAt)/850,0,1):1;
+    if(u<1){const a=u*Math.PI*2;g.position.set(hp.x+Math.sin(a)*.85,hp.y+.48+Math.cos(a)*.79,hp.z+.12);_q.setFromUnitVectors(UP,new V3(Math.sin(a),Math.cos(a),0));g.quaternion.copy(_q)}else{g.position.set(hp.x,hp.y+1.25+Math.sin(t*4)*.05,hp.z);g.quaternion.identity()};P.inner.scale.setScalar(1)}
+  else{g.position.fromArray(P.lp);_q.setFromUnitVectors(UP,new V3().fromArray(P.ln).normalize());g.quaternion.copy(_q);
+    const c=P.comp;P.inner.scale.set(1+c*.25,1-c*.55,1+c*.25)}
+  P.comp=Math.max(0,P.comp-dt*4);
+  if(P.kind==='spring'&&P.cap)P.cap.position.y=.42*P.s;
+  if(P.kind==='speaker'&&P.cone){P.pulse=Math.max(0,P.pulse-dt*3);P.cone.scale.setScalar(1+P.pulse*.35)}}
+function holderPos(peer){if(peer===ME.peer)return ME.p;const o=OTH.get(peer);return o?o.p:new V3(0,-50,0)}
+const partsOn=(t,idOrPeer)=>[...PARTS.values()].filter(P=>P.host.t===t&&(P.host.id===idOrPeer||P.host.peer===idOrPeer));
+
+/* ================= 音 ================= */
+let AC=null,MG=null;function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();MG=AC.createGain();MG.gain.value=.55;MG.connect(AC.destination)}catch(e){}}if(AC&&AC.state!=='running')AC.resume()}
+function sweep(f0,f1,dur,vol,type,d){if(!AC)return;const t=AC.currentTime+(d||0),o=AC.createOscillator(),g=AC.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur+.03);o.connect(g);g.connect(MG);o.start(t);o.stop(t+dur+.08)}
+function noiseHit(dur,f,vol){if(!AC)return;const n=AC.sampleRate*dur|0,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);const s=AC.createBufferSource();s.buffer=b;const fl=AC.createBiquadFilter();fl.type='bandpass';fl.frequency.value=f;fl.Q.value=2;const g=AC.createGain();g.gain.value=vol;s.connect(fl);fl.connect(g);g.connect(MG);s.start()}
+const SFX={boing:(s)=>{sweep(150,420+200*(s||1),.32,.2,'triangle');sweep(300,900,.18,.05,'sine',.03)},click:()=>{noiseHit(.04,3200,.5);sweep(1800,1200,.04,.08,'square')},pop:()=>{sweep(320,1300,.09,.15)},kapo:()=>{sweep(900,260,.12,.16,'triangle');noiseHit(.05,1200,.3)},
+  jump:()=>sweep(260,520,.12,.07),land:(v)=>noiseHit(.08,400,Math.min(.5,v*.06)),stretch:(s)=>sweep(200+s*300,220+s*320,.05,.03,'square'),
+  beep:(p)=>{const f=330*Math.pow(2,(p-1)*1.6);sweep(f,f*1.01,.18,.22,'square');sweep(f*2,f*2,.12,.05,'sine')},glow:()=>{[880,1320].forEach((f,i)=>sweep(f,f,.25,.04,'sine',i*.06))}};
+
+/* ================= 同期（同じページを開いてる人どうし） ================= */
+let ROOM=null;
+function partMsg(P){return {id:P.id,host:P.host,pos:P.pos||null,lp:P.lp||null,ln:P.ln||null,s:P.s,v:P.v,by:P.by}}
+function commit(P){P.v++;P.by=ME.peer;if(ROOM)ROOM.emit('part',partMsg(P)).catch(()=>{})}
+function applyPart(d){const P=PARTS.get(d.id);if(!P)return;if(d.v<P.v||(d.v===P.v&&d.by>=P.by&&P.by!==''))return;
+  const wasHeldByMe=P.host.t==='h'&&P.host.peer===ME.peer;Object.assign(P,{host:d.host,pos:d.pos,lp:d.lp,ln:d.ln,s:d.s,v:d.v,by:d.by});setSpringLen(P);
+  if(wasHeldByMe&&!(P.host.t==='h'&&P.host.peer===ME.peer)){ME.hold=null;if(DRAG&&DRAG.P===P){DRAG=null;P._dragging=false;PLACE=null;ghost.visible=false}}}
+function beepOut(P){SFX.beep(P.s);P.pulse=1;ring(P);if(ROOM)ROOM.emit('beep',{id:P.id}).catch(()=>{})}
+claude_room();
+async function claude_room(){try{if(!window.claude||!window.claude.use)return;const r=await window.claude.use('room');if(!r)return;ROOM=r;
+  r.on('part',m=>{if(!m.sameTab)applyPart(m.data)});
+  r.on('beep',m=>{if(m.sameTab||!m.data)return;if(m.data.c){const C=PARTS.get(m.data.c);if(C){C.comp=1;SFX.boing(C.s)}return}const P=PARTS.get(m.data.id);if(P){SFX.beep(P.s);P.pulse=1;ring(P)}});
+  r.on('world',m=>{if(m.sameTab||!m.data||!Array.isArray(m.data.parts))return;for(const d of m.data.parts)applyPart(d)});
+  r.onPeers(ch=>{for(const p of ch.peers)if(p.isMe&&p.sameTab&&ME.peer!==p.peer){const old=ME.peer;ME.peer=p.peer;for(const P of PARTS.values()){if(P.host.peer===old)P.host=Object.assign({},P.host,{peer:p.peer})}}
+    /* 色：まだ誰も使ってない色 */
+    const used=new Set(ch.peers.filter(p=>!(p.isMe&&p.sameTab)&&p.presence&&typeof p.presence.c==='number').map(p=>p.presence.c));if(used.has(ME.ci)||!ME.ciSet){let c=0;while(used.has(c))c++;setColor(c);ME.ciSet=true}
+    for(const p of ch.left)dropOther(p.peer);
+    /* 新しく来た人に、今の部品の状態を渡す（ラベルが一番小さい人が担当） */
+    if(ch.joined.some(p=>!p.isMe)){const ids=ch.peers.filter(p=>p.kind==='viewer').map(p=>p.peer).sort();if(ids[0]===ME.peer)r.emit('world',{parts:[...PARTS.values()].map(partMsg)}).catch(()=>{})}
+    renderWho()})}catch(e){console.warn(e)}}
+function setColor(c){ME.ci=c;meB.mat.color.setHex(COLS[c%COLS.length]);renderWho()}
+function dropOther(peer){const o=OTH.get(peer);if(!o)return;S.remove(o.B.g);OTH.delete(peer);for(const P of PARTS.values()){if((P.host.t==='p'||P.host.t==='h')&&P.host.peer===peer){const hp=o.p;P.host={t:'w'};P.pos=[hp.x+.4,groundAt(hp.x,hp.z,hp.y+1),hp.z]}}}
+function syncOthers(dt){if(!ROOM)return;const peers=ROOM.peers();for(const p of peers){if(p.sameTab||p.kind!=='viewer')continue;const pr=p.presence||{};if(typeof pr.x!=='number')continue;let o=OTH.get(p.peer);
+    if(!o){o={B:mkBody(pr.c|0),p:new V3(pr.x,pr.y,pr.z),ry:pr.ry||0,ci:pr.c|0,flash:0};o.B.body.userData.peer=p.peer;OTH.set(p.peer,o)}
+    if((pr.c|0)!==o.ci){o.ci=pr.c|0;o.B.mat.color.setHex(COLS[o.ci%COLS.length])}
+    const k=1-Math.exp(-dt*14);o.p.x=lerp(o.p.x,pr.x,k);o.p.y=lerp(o.p.y,pr.y,k);o.p.z=lerp(o.p.z,pr.z,k);o.ry=lerpAng(o.ry,pr.ry||0,k);o.sq=pr.sq||0;o.walk=pr.w||0;
+    o.B.g.position.copy(o.p);o.B.g.rotation.y=o.ry;poseBody(o.B,o.sq,o.walk,performance.now()/1000,o.flash,p.peer);o.flash=Math.max(0,o.flash-dt*1.5)}
+  for(const peer of [...OTH.keys()])if(!peers.some(p=>p.peer===peer))dropOther(peer)}
+let presT=0;function pushPresence(dt){presT+=dt;if(!ROOM||presT<1/30)return;presT=0;ROOM.presence({x:+ME.p.x.toFixed(3),y:+ME.p.y.toFixed(3),z:+ME.p.z.toFixed(3),ry:+ME.ry.toFixed(3),c:ME.ci,sq:+ME.sq.toFixed(2),w:+(ME.walk%100).toFixed(2)}).catch(()=>{})}
+function renderWho(){const el=document.getElementById('who');el.innerHTML='';const list=[{ci:ME.ci,me:true},...[...OTH.values()].map(o=>({ci:o.ci}))];for(const x of list){const b=document.createElement('b');b.style.background='#'+COLS[x.ci%COLS.length].toString(16).padStart(6,'0');if(x.me)b.className='me';el.appendChild(b)}}
+const lerpAng=(a,b,t)=>{let d=((b-a+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;return a+d*t};
+
+/* ================= 地面・ぶつかり ================= */
+const inCliff=(x,z,m)=>x>CL.x0-(m||0)&&x<CL.x1+(m||0)&&z>CL.z0-(m||0)&&z<CL.z1+(m||0);
+const inDev=(D,x,z,m)=>Math.abs(x-D.x)<D.w/2+(m||0)&&Math.abs(z-D.z)<D.d/2+(m||0);
+/* 足元の高さ（いま立てる一番高い面）。今の高さより上の面は無視 */
+function groundAt(x,z,yNow,step){const st=step||.05;let h=0,on=null;if(inCliff(x,z,.3)&&CL.h<=yNow+.05){h=CL.h;on='cliff'}
+  for(const D of DEVS){const top=D.y+D.h;if(inDev(D,x,z)&&top<=yNow+st&&top>=h){h=top;on=D}}
+  for(const [peer,o] of OTH){const top=o.p.y+.92+o.B.inner.position.y;if(Math.hypot(x-o.p.x,z-o.p.z)<.42&&top<=yNow+.05&&top>h){h=top;on={peer,o}}}
+  ME._on=on;return h}
+function blocked(x,z,y){if(Math.hypot(x,z)>PR-.4)return {n:new V3(-x,0,-z).normalize()};
+  if(inCliff(x,z,.4)&&y<CL.h-.05){const dx=Math.min(x-(CL.x0-.4),(CL.x1+.4)-x),dz=Math.min(z-(CL.z0-.4),(CL.z1+.4)-z);const n=dx<dz?new V3(x<(CL.x0+CL.x1)/2?-1:1,0,0):new V3(0,0,z<(CL.z0+CL.z1)/2?-1:1);return {n,wall:'cliff'}}
+  for(const D of DEVS){const top=D.y+D.h;if(inDev(D,x,z,.38)&&y<top-.47&&y>D.y-.6){const dx=D.w/2+.38-Math.abs(x-D.x),dz=D.d/2+.38-Math.abs(z-D.z);const n=dx<dz?new V3(Math.sign(x-D.x),0,0):new V3(0,0,Math.sign(z-D.z));return {n,dev:D}}}
+  return null}
+
+/* ================= 入力：左下スティック・右下ジャンプ・指で部品 ================= */
+const stickEl=document.getElementById('stick'),jumpEl=document.getElementById('jump');
+const IN={sx:0,sy:0,stickId:null,sc:{x:0,y:0},jump:false,jumpQ:false,keys:{}};
+jumpEl.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();audio();IN.jump=true;IN.jumpQ=true;jumpEl.classList.add('on')});
+const jumpUp=e=>{IN.jump=false;jumpEl.classList.remove('on')};jumpEl.addEventListener('pointerup',jumpUp);jumpEl.addEventListener('pointercancel',jumpUp);jumpEl.addEventListener('pointerleave',jumpUp);
+addEventListener('keydown',e=>{IN.keys[e.code]=true;if(e.code==='Space'){if(!IN.jump)IN.jumpQ=true;IN.jump=true}audio()});addEventListener('keyup',e=>{IN.keys[e.code]=false;if(e.code==='Space')IN.jump=false});
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+function rayAt(x,y){ndc.set(x/W*2-1,-(y/H)*2+1);ray.setFromCamera(ndc,CAM)}
+let DRAG=null;/* {mode:'pull'|'place',P,pid,x0,y0,s0,axis} */
+function visibleDeep(o){while(o){if(!o.visible)return false;o=o.parent}return true}
+cv.addEventListener('pointerdown',e=>{audio();cv.setPointerCapture(e.pointerId);const x=e.clientX,y=e.clientY;
+  /* 部品を指でつまむ（付いてる部品＝引っぱる、落ちてる部品＝拾う） */
+  rayAt(x,y);const hits=ray.intersectObjects(S.children,true).filter(h=>visibleDeep(h.object));const front=hits.find(h=>h.object.userData.part||h.object.userData.kind==='body'||h.object.userData.kind==='dev'||h.object.userData.kind==='ground');let ph=front&&front.object.userData.part?front:null;
+   if(!ph&&!ME.hold){let nearest=22;for(const P of partsOn('p',ME.peer)){const cap=P.g.getWorldPosition(new V3()).addScaledVector(UP.clone().applyQuaternion(P.g.getWorldQuaternion(new THREE.Quaternion())),P.kind==='spring'?.42*P.s:.30);const k=toScr(cap),dist=Math.hypot(x-k.x,y-k.y);if(dist<nearest){nearest=dist;ph={object:{userData:{part:P}}}}}}
+  if(ph&&!DRAG){const P=ph.object.userData.part;if(ME.hold&&ME.hold!==P.id)return;
+    if(P.host.t==='w'){if(!ME.hold&&takeHold(P)){DRAG={mode:'place',P,pid:e.pointerId,x0:x,y0:y,moved:false}}return}
+    if(P.host.t==='h'&&P.host.peer===ME.peer){DRAG={mode:'place',P,pid:e.pointerId,x0:x,y0:y,moved:false};return}
+    if(P.host.t==='p'||P.host.t==='d'){const base=P.g.getWorldPosition(new V3()),tip=new V3(0,.45*P.s,0).applyQuaternion(P.g.getWorldQuaternion(new THREE.Quaternion())).add(base);
+      const a=toScr(base),b=toScr(tip);let ax=b.x-a.x,ay=b.y-a.y;const l=Math.hypot(ax,ay)||1;ax/=l;ay/=l;DRAG={mode:'pull',P,pid:e.pointerId,x0:x,y0:y,ax,ay};return}}
+  /* 持ってる時は、どこを触っても部品を指で運べる */
+  if(ME.hold&&!DRAG&&!(x<W*.42&&y>H*.45)){DRAG={mode:'place',P:PARTS.get(ME.hold),pid:e.pointerId,x0:x,y0:y,moved:true};updatePlace(x,y);return}
+  /* それ以外の左下＝スティック */
+  if(IN.stickId===null&&x<W*.6){IN.stickId=e.pointerId;IN.sc={x,y};stickEl.style.display='block';stickEl.style.left=x+'px';stickEl.style.top=y+'px';IN.sx=IN.sy=0}});
+cv.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;
+  if(DRAG&&DRAG.pid===e.pointerId){if(DRAG.mode==='pull'){const P=DRAG.P,dx=x-DRAG.x0,dy=y-DRAG.y0,dist=Math.hypot(dx,dy);
+      /* サイズ調整とは分離：指を引くだけで外す。小画面でも同じ操作。 */
+      const threshold=clamp(Math.min(W,H)*.065,24,40);if(dist>threshold&&takeHold(P)){SFX.kapo();DRAG={mode:'place',P,pid:e.pointerId,x0:x,y0:y,moved:true};updatePlace(x,y)}}
+    else if(DRAG.moved||Math.hypot(x-DRAG.x0,y-DRAG.y0)>5){DRAG.moved=true;updatePlace(x,y)}return}
+if(e.pointerId===IN.stickId){let dx=x-IN.sc.x,dy=y-IN.sc.y;const l=Math.hypot(dx,dy),m=48;if(l>m){dx*=m/l;dy*=m/l}IN.sx=dx/m;IN.sy=dy/m;stickEl.firstElementChild.style.transform=`translate(${dx}px,${dy}px)`}});
+const endPtr=e=>{if(DRAG&&DRAG.pid===e.pointerId){const D_=DRAG;DRAG=null;if(D_.mode==='pull'){if(e.type!=='pointercancel'&&D_.P.kind==='spring')openTune(D_.P)}else if(e.type==='pointercancel'||!D_.moved){D_.P._dragging=false;PLACE=null;ghost.visible=false}else{updatePlace(e.clientX,e.clientY);finishPlace(D_.P)}}
+   if(e.pointerId===IN.stickId){IN.stickId=null;IN.sx=IN.sy=0;stickEl.style.display='none';stickEl.firstElementChild.style.transform=''}};
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+const tuneEl=document.getElementById('tune'),strengthEl=document.getElementById('strength'),strengthValue=document.getElementById('strengthValue');let tuned=null;
+function openTune(P){tuned=P;strengthEl.value=P.s;strengthValue.textContent=P.s.toFixed(2);tuneEl.style.display='flex'}
+function closeTune(){tuned=null;tuneEl.style.display='none'}
+strengthEl.addEventListener('input',()=>{if(!tuned)return;tuned.s=+strengthEl.value;setSpringLen(tuned);strengthValue.textContent=tuned.s.toFixed(2);commit(tuned)});
+document.getElementById('closeTune').addEventListener('click',closeTune);
+function toScr(v){const p=v.clone().project(CAM);return {x:(p.x+1)/2*W,y:(1-p.y)/2*H}}
+
+/* 拾う：体まるごとがふわっと1回光る。付けられる台も輪郭が光る */
+function takeHold(P){if(ME.hold&&ME.hold!==P.id)return false;closeTune();P.host={t:'h',peer:ME.peer};ME.hold=P.id;P.orbitAt=performance.now();P._dragging=false;PLACE=null;ghost.visible=false;if(P.g.parent!==S)S.add(P.g);P.g.quaternion.identity();P.inner.scale.setScalar(1);commit(P);SFX.pop();ME.flash=1;for(const D of DEVS)D.flash=1;for(const o of OTH.values())o.flash=1;setTimeout(()=>SFX.glow(),120);return true}
+/* 指で運ぶ：体や台の表面に近づけると、部品の影が落ちて「ここに付く」 */
+const ghost=new THREE.Group();{const sh=new THREE.Mesh(new THREE.RingGeometry(.12,.22,24),new THREE.MeshBasicMaterial({color:0xffb347,transparent:true,opacity:.85,side:THREE.DoubleSide,depthTest:false}));sh.renderOrder=5;ghost.add(sh);ghost.visible=false;S.add(ghost)}
+let PLACE=null;
+/* 指の方向に体表を回り込む。中心は手前、輪郭は上下左右、輪郭の外側は奥側まで。 */
+function bodySurface(B,x,y){const c=B.body.getWorldPosition(new V3());const q=toScr(c),r=toScr(c.clone().add(new V3(.5,0,0))),u=toScr(c.clone().add(new V3(0,.5,0)));
+  const rx=Math.max(12,Math.abs(r.x-q.x)),ry=Math.max(12,Math.abs(u.y-q.y));let dx=(x-q.x)/rx,dy=(q.y-y)/ry;const mag=Math.hypot(dx,dy);if(mag>1.85)return null;
+  const a=Math.min(1,mag),angle=mag<=1?a*Math.PI/2:Math.PI/2+(mag-1)/.85*Math.PI/2;
+  const n=new V3(mag?dx/mag*Math.sin(angle):0,mag?dy/mag*Math.sin(angle):0,Math.cos(angle)).normalize();
+  const point=c.clone().add(new V3(n.x*.5,n.y*.46,n.z*.5));return {point,n,kind:'body',obj:B.body,score:mag};}
+function updatePlace(x,y){rayAt(x,y);const targets=[...DEVS.map(D=>D.box),ground,...cliff.children.filter(c=>c.userData.kind==='ground')];
+  const h=ray.intersectObjects(targets,false)[0];PLACE=null;ghost.visible=false;
+  const bs=[bodySurface(meB,x,y),...[...OTH.values()].map(o=>bodySurface(o.B,x,y))].filter(Boolean).sort((a,b)=>a.score-b.score);
+  if(bs.length)PLACE=bs[0];else if(h){const n=h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();PLACE={point:h.point.clone(),n,kind:h.object.userData.kind,obj:h.object}}
+  if(!PLACE)return;const {point,n}=PLACE;ghost.visible=true;ghost.position.copy(point).addScaledVector(n,.015);ghost.quaternion.setFromUnitVectors(new V3(0,0,1),n);
+  const P=PARTS.get(ME.hold);if(P){if(P.g.parent!==S)S.add(P.g);P.g.position.copy(point);P.g.quaternion.setFromUnitVectors(UP,n);P.inner.scale.setScalar(1);P._dragging=true}}
+function finishPlace(P){ghost.visible=false;if(!P)return;P._dragging=false;const L=PLACE;PLACE=null;if(!L)return;
+  if(L.kind==='body'||L.kind==='dev'){let host,obj;if(L.kind==='body'){const peer=L.obj.userData.peer;host={t:'p',peer:peer||ME.peer};obj=hostObj(host)}else{const D=L.obj.userData.dev;host={t:'d',id:D.id};obj=D.g}
+    if(!obj)return;obj.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(obj.matrixWorld).invert();const lp=L.point.clone().applyMatrix4(inv);const ln=L.n.clone().transformDirection(inv).normalize();
+    P.host=host;P.lp=lp.toArray().map(v=>+v.toFixed(3));P.ln=ln.toArray().map(v=>+v.toFixed(3));ME.hold=null;P.comp=.6;commit(P);SFX.click();if(L.kind==='dev'&&L.obj.userData.dev.ring)L.obj.userData.dev.ring.visible=false}
+  else{P.host={t:'w'};P.pos=[+L.point.x.toFixed(3),+L.point.y.toFixed(3),+L.point.z.toFixed(3)];ME.hold=null;P.pickAfter=performance.now()+900;commit(P);SFX.land(4)}}
+
+/* ================= 動き ================= */
+const G=20;
+function springsOf(t,id){return partsOn(t,id).filter(P=>P.kind==='spring')}
+function speakersOf(t,id){return partsOn(t,id).filter(P=>P.kind==='speaker')}
+/* 体のバネ：下向き＝ジャンプが高くなる、上向き＝頭に乗った人を跳ばす、横向き＝ぶつかった相手を弾く */
+const isFoot=P=>P.ln&&P.ln[1]<-.5;
+function jumpPower(){let v=7.2;for(const P of springsOf('p',ME.peer)){if(isFoot(P))v+=3.6*P.s}return v}
+function launch(n,P){const v=ME.v;v.x=n.x*10*P.s;v.z=n.z*10*P.s;v.y=Math.max(n.y*10.6*P.s,Math.abs(n.y)<.65?3.6:0);ME.grounded=false;ME.kickT=.40;ME.bumpT=.32;ME.sq=-.32;P.comp=1;SFX.boing(P.s);commitComp(P)}
+function springContact(P){const center=ME.p.clone().add(new V3(0,.48+meB.inner.position.y,0)),base=P.g.getWorldPosition(new V3()),n=UP.clone().applyQuaternion(P.g.getWorldQuaternion(new THREE.Quaternion())).normalize(),tip=base.clone().addScaledVector(n,.42*P.s);const rel=center.sub(tip),along=rel.dot(n),side=rel.addScaledVector(n,-along).length();return {n,hit:along>-.24&&along<.57&&side<.56}}
+function stepMe(dt,t){const p=ME.p,v=ME.v;
+  let mx=IN.sx,mz=IN.sy;if(IN.keys.KeyA||IN.keys.ArrowLeft)mx-=1;if(IN.keys.KeyD||IN.keys.ArrowRight)mx+=1;if(IN.keys.KeyW||IN.keys.ArrowUp)mz-=1;if(IN.keys.KeyS||IN.keys.ArrowDown)mz+=1;
+  const ml=Math.hypot(mx,mz);if(ml>1){mx/=ml;mz/=ml}
+  /* カメラは固定の向き：画面の上＝奥 */
+  ME.kickT=Math.max(0,(ME.kickT||0)-dt);const sp=4.2,ax=mx*sp,az=mz*sp,k=ME.kickT>0?.8:(ME.grounded?12:3.5);v.x+=(ax-v.x)*Math.min(1,k*dt);v.z+=(az-v.z)*Math.min(1,k*dt);
+  if(ml>.15){ME.ry=lerpAng(ME.ry,Math.atan2(mx,mz),1-Math.exp(-dt*12));if(ME.grounded)ME.walk+=dt*ml*9}
+  if(IN.jumpQ&&ME.grounded){v.y=jumpPower();ME.grounded=false;ME.sq=-.35;SFX.jump();for(const P of springsOf('p',ME.peer))if(isFoot(P)){P.comp=1;SFX.boing(P.s)}for(const P of speakersOf('p',ME.peer))beepOut(P)}
+  IN.jumpQ=false;
+  /* めり込んでたら外へ押し出す（崖の縁に落ちてハマるのを防ぐ） */
+  {let b0=blocked(p.x,p.z,p.y),n=0;while(b0&&n++<20){p.x+=b0.n.x*.05;p.z+=b0.n.z*.05;b0=blocked(p.x,p.z,p.y)}}
+  /* 横の移動とぶつかり */
+  for(const ax_ of ['x','z']){const nx=ax_==='x'?p.x+v.x*dt:p.x,nz=ax_==='z'?p.z+v.z*dt:p.z;const b=blocked(nx,nz,p.y);
+    if(b){const into=-(v.x*b.n.x+v.z*b.n.z);
+      /* 横向きのバネが壁や台に当たったら跳ね返る */
+      let bumped=false;if(into>1.5)for(const P of springsOf('p',ME.peer)){const wn=new V3().fromArray(P.ln).applyAxisAngle(UP,ME.ry);if(Math.abs(wn.y)<.5&&wn.dot(b.n)<-.5){launch(b.n,P);bumped=true;break}}
+      if(!bumped){if(ax_==='x')v.x=0;else v.z=0}
+      if(b.dev&&!bumped){for(const P of springsOf('d',b.dev.id)){if(P.ln[1]<.5&&new V3().fromArray(P.ln).dot(b.n)>.5){launch(b.n,P);break}}}}
+    else{p.x=nx;p.z=nz}}
+  /* 他の人とぶつかる：相手の横向きバネが自分を向いてたら弾かれる */
+  for(const [peer,o] of OTH){const dx=p.x-o.p.x,dz=p.z-o.p.z,d=Math.hypot(dx,dz);if(d<.9&&Math.abs(p.y-o.p.y)<.8&&d>.001){const n=new V3(dx/d,0,dz/d);p.x=o.p.x+n.x*.9;p.z=o.p.z+n.z*.9;
+      for(const P of springsOf('p',peer)){const wn=new V3().fromArray(P.ln).applyAxisAngle(UP,o.ry);if(Math.abs(wn.y)<.5&&wn.dot(n)>.4&&!ME.bumpT){launch(wn,P)}}}}
+  ME.bumpT=Math.max(0,(ME.bumpT||0)-dt);
+  /* 縦 */
+  const yPrev=p.y;v.y-=G*dt;p.y+=v.y*dt;const fl=groundAt(p.x,p.z,yPrev,ME.grounded?.47:.05),on=ME._on;
+  if(p.y<=fl){const impact=-v.y;p.y=fl;v.y=0;const was=ME.grounded;ME.grounded=true;
+    if(!was){ME.sq=Math.min(.45,impact*.035);if(impact>3)SFX.land(impact);for(const P of speakersOf('p',ME.peer))if(impact>4)beepOut(P)}
+    /* 乗った面にバネ：台の上向きバネ＝トランポリン、人の頭のバネ＝跳ばされる */
+    if(on&&on.id){for(const P of speakersOf('d',on.id))if(!was)beepOut(P);
+      for(const P of springsOf('d',on.id)){if(P.ln[1]>.5&&!ME.bumpT){const wp=P.g.getWorldPosition(new V3());if(Math.hypot(p.x-wp.x,p.z-wp.z)<.55){launch(new V3().fromArray(P.ln).normalize(),P);break}}}}
+    if(on&&on.peer){for(const P of springsOf('p',on.peer))if(P.ln[1]>.5&&!ME.bumpT){launch(new V3().fromArray(P.ln).applyAxisAngle(UP,on.o.ry).normalize(),P);break}}}
+  else if(p.y>fl+.02)ME.grounded=false;
+   /* バネ先端と身体の接触。台・他プレイヤーとも同じ判定で、向きに沿って反発。 */
+   if(!ME.bumpT){for(const P of PARTS.values()){if(P.kind!=='spring'||!(P.host.t==='d'||(P.host.t==='p'&&P.host.peer!==ME.peer)))continue;if(!hostObj(P.host))continue;const c=springContact(P);if(c.hit&&v.dot(c.n)<2.5){launch(c.n,P);break}}}
+
+  if(p.y<-5){p.set(0,0,4.5);v.set(0,0,0)}
+  /* 歩いて落ちてる部品に触れたら拾う */
+  if(!ME.hold)for(const P of PARTS.values()){if(P.host.t!=='w'||(P.pickAfter||0)>performance.now())continue;const dx=p.x-P.pos[0],dz=p.z-P.pos[2],dy=p.y-P.pos[1];if(Math.hypot(dx,dz)<.62&&Math.abs(dy)<.9){takeHold(P);break}}
+  ME.sq*=Math.exp(-dt*9);ME.flash=Math.max(0,ME.flash-dt*1.4)}
+function commitComp(P){if(ROOM)ROOM.emit('beep',{id:'_c',c:P.id}).catch(()=>{})}
+function poseBody(B,sq,walk,t,flash,peer){let lift=0;for(const P of springsOf('p',peer)){if(isFoot(P)&&P.lp)lift=Math.max(lift,-P.lp[1]-P.ln[1]*.42*P.s)}B.inner.position.y=lift;const s=1+sq;B.inner.scale.set(1/Math.sqrt(Math.max(.4,s)),s,1/Math.sqrt(Math.max(.4,s)));
+  B.feet.forEach((f,i)=>{const ph=walk+(i?Math.PI:0);f.position.z=.05+Math.sin(ph)*.12;f.position.y=.06+Math.max(0,Math.cos(ph))*.06});
+  B.mat.emissiveIntensity=ME.hold?.20+.12*Math.sin(t*6):Math.sin(Math.min(1,flash)*Math.PI)*.55}
+
+/* 音の波紋（スピーカーが鳴った） */
+const RINGS=[];function ring(P){const m=new THREE.Mesh(new THREE.RingGeometry(.3,.36,32),new THREE.MeshBasicMaterial({color:0x3f6bd8,transparent:true,opacity:.7,side:THREE.DoubleSide,depthWrite:false}));const wp=P.g.getWorldPosition(new V3());m.position.copy(wp).y+=.3;m.rotation.x=-Math.PI/2;S.add(m);RINGS.push({m,t:0})}
+
+/* ================= 毎フレーム ================= */
+let last=performance.now();const camT=new V3(),camP=new V3();
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;const t=now/1000;
+  stepMe(dt,t);meB.g.position.copy(ME.p);meB.g.rotation.y=ME.ry;poseBody(meB,ME.sq,ME.walk,t,ME.flash,ME.peer);
+  syncOthers(dt);pushPresence(dt);
+  for(const D of DEVS){D.flash=Math.max(0,D.flash-dt*1.4);D.box.material.emissive=D.box.material.emissive||new THREE.Color();D.box.material.emissive.setHex(0xffd27a);D.box.material.emissiveIntensity=ME.hold?.14+.10*Math.sin(t*6):Math.sin(Math.min(1,D.flash)*Math.PI)*.5;
+    if(D.ring)D.ring.visible=!partsOn('d',D.id).length;if(D.ring&&D.ring.visible)D.ring.material.opacity=.45+.3*Math.sin(t*3)}
+  for(const P of PARTS.values())if(!P._dragging)placePart(P,t,dt);else{P.comp=0}
+  for(let i=RINGS.length-1;i>=0;i--){const r=RINGS[i];r.t+=dt;const s=1+r.t*6;r.m.scale.set(s,s,s);r.m.material.opacity=.7*(1-r.t/.8);if(r.t>.8){S.remove(r.m);RINGS.splice(i,1)}}
+  /* カメラ：少し上から、自分を追う */
+  camT.set(ME.p.x,ME.p.y*.6+.6,ME.p.z-1.2);camP.set(ME.p.x,ME.p.y*.6+8.2,ME.p.z+9.5);CAM.position.lerp(camP,1-Math.exp(-dt*5));
+  const look=CAM.userData.look||(CAM.userData.look=camT.clone());look.lerp(camT,1-Math.exp(-dt*6));CAM.lookAt(look);
+  sun.position.set(ME.p.x-8,14,ME.p.z+7);sun.target.position.set(ME.p.x,0,ME.p.z);
+  R.render(S,CAM)}
+renderWho();requestAnimationFrame(loop);
+window.__plaza={ME,PARTS,DEVS,OTH,get room(){return ROOM},takeHold,toScr,bodySurface,springContact,stepMe,jumpPower};
+}
+</script>
+</body>
+</html>
